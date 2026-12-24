@@ -1,0 +1,20 @@
+name: Windows build
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and test
+        shell: pwsh
+        run: .\build.ps1 -Test
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LeiTimeGuard-Windows-x64
+          path: |
+            bin/LeiFollow.exe
+            bin/LeiGuardV2.exe
+            README.md
+          if-no-files-found: error
