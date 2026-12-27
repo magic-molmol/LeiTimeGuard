@@ -36,79 +36,29 @@ class Follow
         launched = true;
         return true;
     }
-    [STAThread]
-    static void Main(string[] args)
+    // Retry elevation only on an explicit user action.
+    internal static bool NeedsAdmin()
     {
-        string exe = Application.ExecutablePath;
-        if (args.Length == 0)
-        {
-            var choice =
-                MessageBox.Show("是否在登录 Windows " +
-                                "后自动监听雷神？\n\n是：启用登录启动\n否：仅本次运行，并取消本程序的登录启动" +
-                                "\n取消：不更改设置并关闭此对话框\n\n雷神启动时仍需允许管理员提示。",
-                                "雷神时长保护", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
-            if (choice == DialogResult.Cancel)
-                return;
-            try
-            {
-                using (var key =
-                           Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run"))
-                {
-                    if (choice == DialogResult.Yes)
-                        key.SetValue("LeiTimeGuardFollow", "\"" + exe + "\" --auto");
-                    else
-                        key.DeleteValue("LeiTimeGuardFollow", false);
-                }
-            }
-            catch (Exception)
-            {
-                MessageBox.Show("无法更新登录启动项，本次仍会尝试监听。");
-            }
-        }
-        if (!File.Exists(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "LeiGuardV2.exe")))
-        {
-            MessageBox.Show("请解压整个压缩包，确保两个程序位于同一目录。");
-            return;
-        }
-
-        bool created;
-        using (var m = new Mutex(true, @"Local\LeiFollow202612", out created))
-        {
-            if (!created)
-            {
-                if (args.Length == 0)
-                    MessageBox.Show("已有监听器在运行。本次设置将在下次登录时应用。");
-                return;
-            }
-            string root = AppDomain.CurrentDomain.BaseDirectory;
-            bool launched = false;
-            while (File.Exists(root + "LeiGuardV2.exe"))
+        if (new System.Security.Principal
+                .WindowsPrincipal(System.Security.Principal.WindowsIdentity.GetCurrent())
+                .IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator))
+            return false;
+        foreach (var p in Process.GetProcessesByName("leigod"))
+            using (p)
             {
                 try
                 {
-                    bool on = Has("leigod");
-                    if (StartNeeded(on, on && (Has("LeiTimeGuard") || Has("LeiGuardV2")), ref launched))
-                    {
-                        Process.Start(new ProcessStartInfo(root + "LeiGuardV2.exe") { WorkingDirectory = root,
-                                                                                        UseShellExecute = true,
-                                                                                        Verb = "runas" });
-                    }
+                    if (p.SessionId == session && p.MainWindowHandle != IntPtr.Zero)
+                        return String.IsNullOrEmpty(p.MainModule.FileName);
                 }
-                catch (Exception e)
+                catch (System.ComponentModel.Win32Exception)
                 {
-                    try
-                    {
-                        File.AppendAllText(Path.Combine(Environment.GetFolderPath(
-                                                            Environment.SpecialFolder.LocalApplicationData),
-                                                        "LeiTimeGuard-follow.log"),
-                                           DateTime.Now + " 联动启动失败 " + e.Message + Environment.NewLine);
-                    }
-                    catch
-                    {
-                    }
+                    return true;
                 }
-                Thread.Sleep(3000);
+                catch (InvalidOperationException)
+                {
+                }
             }
-        }
+        return false;
     }
 }

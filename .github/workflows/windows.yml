@@ -1,20 +1,29 @@
 name: Windows build
 on: [push, pull_request, workflow_dispatch]
+
 permissions:
   contents: read
+
 jobs:
   build:
     runs-on: windows-2022
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - name: Build and test
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Compile, test and package
         shell: pwsh
-        run: .\build.ps1 -Test
-      - uses: actions/upload-artifact@v4
+        run: .\build.ps1 -Test -Package
+      - name: Verify local worker connection with simulated data
+        shell: pwsh
+        run: .\bin\Tests.exe --pipe-test
+      - name: Upload preview package and checksums
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: LeiTimeGuard-Windows-x64
           path: |
-            bin/LeiFollow.exe
-            bin/LeiGuardV2.exe
-            README.md
+            bin/LeiTimeGuard-Windows-x64.zip
+            bin/SHA256SUMS.txt
+          compression-level: 0
           if-no-files-found: error
