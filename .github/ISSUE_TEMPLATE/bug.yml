@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        **如果仍在计时，请先在雷神中确认并按需暂停。** 本表单会公开。请勿上传原始日志、完整截图、账号、令牌、验证码、路径或 IP 地址。涉及安全问题，请先阅读 [SECURITY.md](https://github.com/magic-molmol/LeiTimeGuard/blob/main/SECURITY.md)。
+        **如果仍在计时，请先在雷神加速器中确认并按需暂停。** 本表单会公开。请勿上传原始日志、完整截图、账号、令牌、验证码、路径或 IP 地址。涉及安全问题，请先阅读 [SECURITY.md](https://github.com/magic-molmol/LeiTimeGuard/blob/main/SECURITY.md)。
   - type: dropdown
     id: area
     attributes:
@@ -24,7 +24,7 @@ body:
     attributes:
       label: 版本与环境
       description: 填写 LeiTimeGuard、Windows 和雷神加速器的版本。未知项可写「不确定」。
-      placeholder: "v0.1.0-beta / Windows 11 x64 / 雷神版本"
+      placeholder: "v0.1.0-beta / Windows 11 x64 / 雷神加速器版本"
     validations:
       required: true
   - type: textarea

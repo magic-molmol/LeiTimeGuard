@@ -185,7 +185,7 @@ partial class Guard
             {
                 Txt("v" + Updates.Version + "   /   " + T("非官方工具", "Unofficial"), 23, 566, 200, 29, 12,
                     Sub);
-                Txt(T("离开前请确认雷神显示「开启时长」", "Verify “开启时长” in LeiGod before leaving"), 206,
+                Txt(T("离开前请确认雷神加速器显示「开启时长」", "Verify “开启时长” in LeiGod before leaving"), 206,
                     566, 332, 29, 12, Sub, false, 2);
             }
             g.ResetTransform();
@@ -198,7 +198,7 @@ partial class Guard
             bool countdown = ready && data.Remaining >= 0;
             string head = !ocr                                ? T("缺少中文识别组件", "OCR missing")
                           : !listen                           ? T("跟随已关闭", "Follow is off")
-                          : !live                             ? T("等待雷神启动", "Waiting for LeiGod")
+                          : !live                             ? T("等待雷神加速器启动", "Waiting for LeiGod")
                           : error != ""                       ? T("保护未启动", "Guard inactive")
                           : stalled                           ? T("等待客户端响应", "No response")
                           : busy                              ? T("正在连接", "Connecting")
@@ -210,7 +210,7 @@ partial class Guard
                                                               : T("等待接管", "Standing by");
             string detail = !ocr          ? T("请在 Windows 安装简体中文 OCR", "Install Simplified Chinese OCR")
                             : !listen     ? T("开启自动跟随即可恢复", "Turn on auto-follow to resume")
-                            : !live       ? T("启动雷神后会自动连接", "Connects when LeiGod starts")
+                            : !live       ? T("打开雷神加速器后，退出游戏可自动暂停时长", "Connects when LeiGod starts")
                             : error != "" ? error
                             : busy        ? T("如有权限提示，请核对程序来源", "Check the publisher if prompted")
                             : data.Review ? T("暂停未核实，请查看雷神右上角", "Check the button in LeiGod")
@@ -234,7 +234,7 @@ partial class Guard
                 g.Restore(saved);
             }
             Box(44, 97, 9, 9, accent, 4);
-            Txt(T("雷神时长守护", "TIME GUARD"), 59, 87, 245, 28, 12, accent, true);
+            Txt(T("雷神加速器 · 退出游戏后自动暂停时长", "LeiGod Game Accelerator · Auto-pause"), 59, 87, 300, 28, 12, accent, true);
             Txt(head, 41, 118, 314, 48, english ? 25 : 28, White, true);
             Txt(detail, 42, 170, 316, 32, 14, C("DCE8FF"));
             using (var p = new Pen(Color.FromArgb(75, 177, 208, 255), 5)) g.DrawEllipse(p, 396, 95, 106, 106);
@@ -248,7 +248,7 @@ partial class Guard
             Txt(countdown ? T("剩余秒数", "SEC LEFT") : T("等待秒数", "SEC DELAY"), 395, 155, 108, 24, 11,
                 C("D3E2FF"), true, 1);
             Box(20, 238, 520, 85, White);
-            string[] metrics = { T("雷神客户端", "Client"), T("保护游戏", "Games guarded"),
+            string[] metrics = { T("雷神加速器", "LeiGod client"), T("保护游戏", "Games guarded"),
                                  T("累计核实暂停", "Verified pauses") };
             string[] values = { live ? (ready && data.Attached ? T("已连接", "Connected")
                                                                : T("运行中", "Running"))
@@ -263,7 +263,7 @@ partial class Guard
                     using (var line = new Pen(Light)) g.DrawLine(line, x - 17, 256, x - 17, 305);
             }
             Box(20, 336, 520, 157, White);
-            Toggle(T("自动跟随雷神", "Auto-follow LeiGod"), 341, listen, SwitchFollow);
+            Toggle(T("自动跟随雷神加速器", "Auto-follow LeiGod"), 341, listen, SwitchFollow);
             Rule(40, 389, 478);
             Toggle(T("暂停成功通知", "Pause confirmation alerts"), 389, notify,
                    () =>
@@ -322,7 +322,7 @@ partial class Guard
             }
             if (!live)
             {
-                Hint(T("请先打开雷神", "Start LeiGod first"));
+                Hint(T("请先打开雷神加速器", "Start LeiGod first"));
                 return;
             }
             if (channel == null)
@@ -400,6 +400,7 @@ partial class Guard
         void LanguageMode(bool en)
         {
             english = en;
+            RefreshTitle();
             Save();
             MenuForTray();
         }
@@ -407,7 +408,7 @@ partial class Guard
         {
             MessageBox.Show(
                 this,
-                T("非官方工具，与雷神无隶属关系。工具在本机读取客户端日志、游戏进程和窗口画面，无法保证暂停成" +
+                T("非官方工具，与雷神加速器无隶属关系。工具在本机读取客户端日志、游戏进程和窗口画面，无法保证暂停成" +
                   "功。请自行核对时长，尤其是锁屏、断网或客户端升级后。完整条款见随包文档。",
                   "Unofficial and unaffiliated with LeiGod. This app reads local logs, game processes and " +
                   "client window pixels. It cannot guarantee a billing pause. Check the client before " +

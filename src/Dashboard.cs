@@ -120,7 +120,7 @@ partial class Guard
             until = DateTime.UtcNow.AddSeconds(6);
             Invalidate();
             if (balloon && !preview)
-                tray.ShowBalloonTip(6000, Brand, s, ToolTipIcon.Info);
+                tray.ShowBalloonTip(6000, DisplayName, s, ToolTipIcon.Info);
         }
         void ShowPanel()
         {
@@ -158,12 +158,22 @@ partial class Guard
                 }
             }
         }
+        string DisplayName
+        {
+            get { return T("雷神加速器时长守护", "Auto-pause for LeiGod Game Accelerator"); }
+        }
+
+        void RefreshTitle()
+        {
+            Text = DisplayName + " · " + Brand + " · v" + Updates.Version;
+            tray.Text = DisplayName;
+        }
+
         Dashboard(bool sample)
         {
             preview = sample;
             DoubleBuffered = true;
             AutoScaleMode = AutoScaleMode.None;
-            Text = Brand + "   ·   v" + Updates.Version;
             StartPosition = FormStartPosition.CenterScreen;
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
@@ -173,6 +183,7 @@ partial class Guard
             if (sample)
                 return;
             LoadOptions();
+            RefreshTitle();
             using (var g = CreateGraphics())
             {
                 var area = Screen.FromControl(this).WorkingArea;
@@ -182,7 +193,6 @@ partial class Guard
             }
             ocr = OcrReady();
             tray.Icon = logo;
-            tray.Text = Brand;
             tray.DoubleClick += delegate
             {
                 ShowPanel();
@@ -285,7 +295,7 @@ partial class Guard
                                      if (changed)
                                      {
                                          Record(report.Message);
-                                         tray.Text = TrimText(Brand + " · " + Local(report.Message), 60);
+                                         tray.Text = TrimText(DisplayName + " · " + Local(report.Message), 60);
                                          if (report.Alert && (notify || report.Review))
                                              Hint(Local(report.Message), true);
                                      }
@@ -316,7 +326,7 @@ partial class Guard
                                 Record(reason);
                                 Hint(error, true);
                             }
-                            tray.Text = Brand;
+                            tray.Text = DisplayName;
                             Invalidate();
                         }));
         }

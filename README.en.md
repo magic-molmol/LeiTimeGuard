@@ -1,8 +1,8 @@
-# LeiTimeGuard
+# LeiTimeGuard · Auto-pause for LeiGod Game Accelerator
 
 [简体中文](README.md) · [Releases](https://github.com/magic-molmol/LeiTimeGuard/releases) · [Privacy](PRIVACY.md) · [Disclaimer](DISCLAIMER.md)
 
-An unofficial Windows tray utility that tries to pause LeiGod’s metered time after you exit an accelerated game. **Stopping acceleration alone may leave the timer running.** Verify the time control in LeiGod before leaving your PC.
+LeiTimeGuard is an unofficial Windows tray utility for LeiGod Game Accelerator (雷神加速器). It detects boosted games and automatically requests a billing pause 30 seconds after the last monitored game closes. **Stopping acceleration alone may leave the timer running.** Verify the time control in LeiGod before leaving your PC.
 
 ## Get started
 
