@@ -412,6 +412,19 @@ partial class Guard
                 });
             });
         }
+        void OpenProject()
+        {
+            try
+            {
+                Process.Start(new ProcessStartInfo("https://github.com/magic-molmol/LeiTimeGuard")
+                              { UseShellExecute = true });
+            }
+            catch (System.ComponentModel.Win32Exception)
+            {
+                Hint(T("无法打开浏览器，请在 GitHub 搜索 magic-molmol/LeiTimeGuard",
+                       "Browser unavailable. Search GitHub for magic-molmol/LeiTimeGuard."));
+            }
+        }
         bool Confirm(string text)
         {
             return MessageBox.Show(this, text, Brand, MessageBoxButtons.YesNo, MessageBoxIcon.Question,

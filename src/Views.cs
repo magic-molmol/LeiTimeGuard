@@ -11,7 +11,7 @@ partial class Guard
 {
     sealed partial class Dashboard
     {
-        const int W = 560, H = 608;
+        const int W = 560, H = 666;
         static Color C(string s)
         {
             return ColorTranslator.FromHtml("#" + s);
@@ -188,6 +188,11 @@ partial class Guard
                 Txt(T("离开前请确认雷神加速器显示「开启时长」", "Verify “开启时长” in LeiGod before leaving"), 206,
                     566, 332, 29, 12, Sub, false, 2);
             }
+            Box(20, 604, 520, 48, White, 12);
+            Txt(T("帮你省下了时长？来 GitHub 点个 Star 吧！",
+                  "Saved you time? Give us a star on GitHub!"),
+                36, 604, 340, 48, 13, Ink);
+            Btn(T("去 GitHub 点星", "Star on GitHub"), 380, 612, 150, OpenProject, false, 32);
             g.ResetTransform();
         }
         void Overview()
