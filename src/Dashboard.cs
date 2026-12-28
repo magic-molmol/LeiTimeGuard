@@ -21,10 +21,10 @@ partial class Guard
         readonly NotifyIcon tray = new NotifyIcon();
         readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = 1000 };
         readonly Icon logo;
-        bool adminNext, english, autorun, updating, automatic, notify = true, listen = true, live, ocr, started,
+        bool showOnFollow;
+        bool adminNext, english, waitingForLegacy, updating, notify = true, listen = true, live, ocr, started,
                                                                online, closing, busy, preview;
         int wait = 30, score, lastScore, page;
-        long lastCheck;
         string error = "", banner = "";
         DateTime until, lastSeen;
         Report data = new Report();
@@ -43,22 +43,32 @@ partial class Guard
             s = Tidy(s);
             return s.Length > n ? s.Substring(0, n - 1) + "…" : s;
         }
-        static bool Startup()
+        internal static bool Startup()
         {
             using (var key = Registry.CurrentUser.OpenSubKey(RunKey)) return key != null &&
                 String.Equals(key.GetValue(Brand) as string, "\"" + Application.ExecutablePath + "\" --auto",
                               StringComparison.OrdinalIgnoreCase);
         }
-        void SetStartup(bool value)
+        bool SetStartup(bool value)
         {
-            using (var key = Registry.CurrentUser.CreateSubKey(RunKey))
+            try
             {
+                using (var key = Registry.CurrentUser.CreateSubKey(RunKey))
+                {
+                    if (value && !Startup())
+                        key.SetValue(Brand, "\"" + Application.ExecutablePath + "\" --auto");
+                    else if (!value && Startup())
+                        key.DeleteValue(Brand, false);
+                }
                 if (value)
-                    key.SetValue(Brand, "\"" + Application.ExecutablePath + "\" --auto");
-                else if (Startup())
-                    key.DeleteValue(Brand, false);
+                    Follow.EnsureListener();
+                return true;
             }
-            autorun = Startup();
+            catch (Exception)
+            {
+                Hint(T("无法更改开机启动设置，请检查 Windows 启动项", "Could not change the sign-in listener"), true);
+                return false;
+            }
         }
         void LoadOptions()
         {
@@ -69,27 +79,18 @@ partial class Guard
                         english = true;
                     if (s == "quiet")
                         notify = false;
-                    if (s == "updates")
-                        automatic = true;
+                    if (s == "showOnFollow")
+                        showOnFollow = true;
                     if (s == "manual")
                         listen = false;
                     int n;
                     if (int.TryParse(s, out n) && ValidDelay(n))
                         wait = n;
-                    if (s.StartsWith("checked="))
-                        long.TryParse(s.Substring(8), out lastCheck);
                 }
             if (File.Exists(stats))
                 int.TryParse(File.ReadAllText(stats), out score);
             if (File.Exists(log))
                 history.AddRange(File.ReadLines(log).Reverse().Take(100));
-            try
-            {
-                autorun = Startup();
-            }
-            catch
-            {
-            }
         }
         void Save()
         {
@@ -97,8 +98,9 @@ partial class Guard
                 return;
             File.WriteAllLines(prefs,
                                new[] { english ? "en" : "zh", notify ? "notify" : "quiet",
-                                       automatic ? "updates" : "offline", listen ? "follow" : "manual",
-                                       wait.ToString(), "checked=" + lastCheck },
+                                       listen ? "follow" : "manual",
+                                       showOnFollow ? "showOnFollow" : "trayOnly",
+                                       wait.ToString() },
                                Encoding.UTF8);
         }
         void Record(string text)
@@ -132,7 +134,7 @@ partial class Guard
         internal static void Run(bool hidden)
         {
             bool created;
-            using (var singleton = new Mutex(true, @"Local\LeiTimeGuard.Panel", out created)) using (
+            using (var singleton = new Mutex(true, Follow.PanelMutex, out created)) using (
                 open = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\LeiTimeGuard.Open"))
             {
                 if (!created)
@@ -146,8 +148,17 @@ partial class Guard
                     Directory.CreateDirectory(home);
                     using (var panel = new Dashboard(false))
                     {
+                        if (hidden && (!panel.listen || !Startup() || !Follow.Has("leigod")))
+                        {
+                            panel.tray.Visible = false;
+                            panel.tray.Dispose();
+                            return;
+                        }
                         if (!hidden)
+                        {
                             panel.ShowPanel();
+                            panel.SetStartup(panel.listen);
+                        }
                         panel.timer.Start();
                         Application.Run();
                     }
@@ -204,7 +215,19 @@ partial class Guard
                 if (e.CloseReason == CloseReason.UserClosing && !closing)
                 {
                     e.Cancel = true;
-                    Hide();
+                    if (!Follow.Has("leigod") || !listen)
+                    {
+                        e.Cancel = false;
+                        closing = true;
+                        timer.Stop();
+                        if (channel != null)
+                            channel.Stop = true;
+                        tray.Visible = false;
+                        tray.Dispose();
+                        Application.ExitThread();
+                    }
+                    else
+                        Hide();
                 }
                 else
                 {
@@ -226,7 +249,7 @@ partial class Guard
                 }
             };
             if (!ocr)
-                Hint(T("未安装简体中文 OCR，保护无法启动",
+                Hint(T("缺少简体中文文字识别组件，保护无法启动",
                        "Install Simplified Chinese OCR to enable protection"),
                      true);
         }
@@ -234,12 +257,20 @@ partial class Guard
         {
             var m = new ContextMenuStrip();
             m.Items.Add(T("打开面板", "Show dashboard"), null, delegate { ShowPanel(); });
-            m.Items.Add(T("检查时长", "Check billing"), null, delegate { Send(Request.Check); });
-            m.Items.Add(T("退出守护", "Quit guard"), null, delegate { Quit(); });
+            m.Items.Add(T("查看时长状态", "Check billing"), null, delegate { Send(Request.Check); });
+            m.Items.Add(T("退出保护", "Quit guard"), null, delegate { QuitProtection(); });
             var old = tray.ContextMenuStrip;
             tray.ContextMenuStrip = m;
             if (old != null)
                 old.Dispose();
+        }
+        void QuitProtection()
+        {
+            if (live && listen &&
+                !Confirm(T("退出后，本次将不再自动暂停时长。请先核对雷神是否还在计时。\r\n\r\n设置和记录会保留，下次启动雷神时自动恢复保护。确定退出？",
+                           "Auto-pause will stop for this session. Check billing in LeiGod first.\r\n\r\nSettings and history will be kept. Protection resumes next time LeiGod starts. Quit?")))
+                return;
+            Quit();
         }
         void Quit()
         {
@@ -272,6 +303,7 @@ partial class Guard
                 return;
             if (Follow.Has("LeiGuardV2"))
             {
+                waitingForLegacy = true;
                 error = T("旧版仍在运行，请先从旧版托盘退出", "Exit the previous guard from its tray first");
                 started = true;
                 return;
@@ -296,8 +328,8 @@ partial class Guard
                                      {
                                          Record(report.Message);
                                          tray.Text = TrimText(DisplayName + " · " + Local(report.Message), 60);
-                                         if (report.Alert && (notify || report.Review))
-                                             Hint(Local(report.Message), true);
+                                         if (report.Alert)
+                                             Hint(Local(report.Message), notify || report.Review);
                                      }
                                      if (report.Successes > lastScore)
                                      {
@@ -322,6 +354,12 @@ partial class Guard
                             busy = false;
                             if (!link.Stop && Follow.Has("leigod"))
                             {
+                                if (ShouldElevate(reason, elevate, listen))
+                                {
+                                    Record(reason);
+                                    adminNext = true;
+                                    return;
+                                }
                                 error = Local(reason);
                                 Record(reason);
                                 Hint(error, true);
@@ -330,17 +368,42 @@ partial class Guard
                             Invalidate();
                         }));
         }
+        static bool ShouldShowOnFollow(bool enabled, bool following, bool wasLive, bool now, bool visible)
+        {
+            return enabled && following && !wasLive && now && !visible;
+        }
+        static bool ShouldElevate(string reason, bool elevated, bool listening)
+        {
+            return reason == ElevationRequired && !elevated && listening;
+        }
         void Poll()
         {
             if (open.WaitOne(0))
                 ShowPanel();
             bool now = Follow.Has("leigod");
+            if (ShouldShowOnFollow(showOnFollow, listen, live, now, Visible))
+                ShowPanel();
             if (!now)
             {
                 started = false;
+                adminNext = false;
                 error = "";
             }
+            bool wasLive = live;
             live = now;
+            if (waitingForLegacy && !Follow.Has("LeiGuardV2"))
+            {
+                waitingForLegacy = false;
+                started = false;
+                error = "";
+            }
+            if (wasLive && !now && listen)
+                Hide();
+            if (!now && !Visible && channel == null && !busy)
+            {
+                Quit();
+                return;
+            }
             if (adminNext && channel == null)
             {
                 adminNext = false;
@@ -348,11 +411,9 @@ partial class Guard
                     Connect(true);
             }
             if (now && listen && !started && channel == null && ocr)
-                Connect(Follow.NeedsAdmin());
+                Connect(false);
             if (!live && !online && !busy)
                 data = new Report();
-            if (automatic && !updating && DateTime.UtcNow.Ticks - lastCheck > TimeSpan.TicksPerDay)
-                UpdateCheck(false);
             if (Visible)
                 Invalidate();
         }
@@ -360,7 +421,7 @@ partial class Guard
         {
             if (channel == null || !online || channel.Stop || !live)
             {
-                Hint(T("保护进程尚未连接", "Guard is not connected"), true);
+                Hint(T("尚未连接雷神", "Guard is not connected"), true);
                 return;
             }
             if (!channel.Send(request))
@@ -370,19 +431,11 @@ partial class Guard
             }
             Hint(T("已发出操作请求", "Request sent"));
         }
-        void UpdateCheck(bool manual)
+        void UpdateCheck()
         {
             if (updating)
                 return;
             updating = true;
-            lastCheck = DateTime.UtcNow.Ticks;
-            try
-            {
-                Save();
-            }
-            catch
-            {
-            }
             ThreadPool.QueueUserWorkItem(delegate {
                 string version = null;
                 try
@@ -396,15 +449,12 @@ partial class Guard
                     updating = false;
                     if (String.IsNullOrEmpty(version))
                     {
-                        if (manual)
-                            Hint(version == null ? T("无法访问发布页，私有仓库需在浏览器查看",
-                                                     "Release check unavailable. Private repository?")
-                                                 : T("未发现更新", "No newer releases"));
+                        Hint(version == null ? T("暂时无法检查更新，请稍后再试",
+                                                 "Could not check for updates. Try again later.")
+                                             : T("未发现更新", "No newer releases"));
                         return;
                     }
-                    if (!manual)
-                        Hint(T("发现新版本 ", "New version ") + version, true);
-                    else if (Confirm(T("发现新版，打开 GitHub 发布页？", "Open the GitHub releases page?") +
+                    if (Confirm(T("发现新版，打开 GitHub 发布页？", "Open the GitHub releases page?") +
                                      "  " + version))
                         Process.Start(new ProcessStartInfo(
                             "https://github.com/magic-molmol/LeiTimeGuard/releases") { UseShellExecute =
@@ -448,23 +498,24 @@ partial class Guard
                 if (box.ShowDialog(this) == DialogResult.OK)
                 {
                     File.WriteAllText(box.FileName, Diagnostic(), Encoding.UTF8);
-                    Hint(T("已导出脱敏诊断", "Diagnostic saved"));
+                    Hint(T("检查结果已保存到本机", "Diagnostic saved"));
                 }
             }
         }
         void Clean()
         {
-            if (channel != null)
+            if (listen || channel != null)
             {
-                Hint(T("请先关闭自动跟随并等待保护进程结束",
+                Hint(T("请先关闭自动跟随，等保护停止后再试",
                        "Turn off auto-follow and wait for the worker to exit"));
                 return;
             }
             if (!Confirm(
-                    T("清除本工具的登录启动、偏好、缓存、统计和记录并退出？程序文件可自行删除。",
-                      "Remove preferences, startup, cache and history, then quit? Delete the EXE separately.")))
+                    T("确定永久删除本工具的设置、游戏匹配记录、暂停次数和使用记录？\r\n\r\n删除后工具会退出。游戏、存档和程序文件不受影响。",
+                      "Permanently delete settings, game matches, pause count and history, then quit? Games, saves and the EXE will be kept.")))
                 return;
-            SetStartup(false);
+            if (!SetStartup(false))
+                return;
             foreach (string f in new[] { prefs, log, stats, Path.Combine(home, "learned.tsv") })
                 if (File.Exists(f))
                     File.Delete(f);

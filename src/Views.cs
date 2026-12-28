@@ -23,6 +23,7 @@ partial class Guard
         Graphics g;
         string Local(string msg)
         {
+            msg = msg.Replace("学习记录", "游戏匹配记录");
             if (!english)
                 return msg;
             if (msg == "保护连接超时")
@@ -47,18 +48,22 @@ partial class Guard
                 return "Exit the previous guard before retrying";
             if (msg.Contains("取消授权"))
                 return "Permission declined · retry when ready";
+            if (msg == ElevationRequired)
+                return "LeiGod requires administrator permission";
             if (msg.Contains("未核实") || msg.Contains("未确认") || msg.Contains("手动") ||
                 msg.Contains("无法核实"))
                 return "Check billing in LeiGod now";
             if (msg.Contains("等待雷神主窗口"))
                 return "Waiting for the client window";
+            if (msg.Contains("请等本次保护") || msg.Contains("请稍后重新扫描"))
+                return "Wait until protection ends";
             if (msg.Contains("重新扫描"))
                 return "Game library refreshed";
             if (msg.Contains("展开"))
                 return "Show the LeiGod window first";
             if (msg.Contains("断开") || msg.Contains("无法启动"))
                 return "Guard disconnected · retry";
-            if (msg.Contains("学习记录"))
+            if (msg.Contains("游戏匹配记录"))
                 return msg.StartsWith("已") ? "Local matches cleared" : "Clear failed";
             if (msg.Contains("正在检查") || msg.Contains("复查"))
                 return "Verifying billing status";
@@ -165,15 +170,20 @@ partial class Guard
             for (int i = 0; i < 3; i++)
             {
                 int ix = i, x = 296 + i * 81;
-                if (page == i)
+                bool selected = page == i || (page > 2 && i == 2);
+                if (selected)
                     Box(x, 20, 78, 34, White, 10);
-                Txt(tabs[i], x, 20, 78, 34, 14, page == i ? Blue : Sub, page == i, 1);
+                Txt(tabs[i], x, 20, 78, 34, 14, selected ? Blue : Sub, selected, 1);
                 Hit(x, 20, 78, 34, () => Navigate(ix));
             }
             if (page == 0)
                 Overview();
             else if (page == 1)
                 History();
+            else if (page == 3)
+                Troubleshoot();
+            else if (page == 4)
+                MoreSettings();
             else
                 Settings();
             if (DateTime.UtcNow < until)
@@ -188,11 +198,20 @@ partial class Guard
                 Txt(T("离开前请确认雷神加速器显示「开启时长」", "Verify “开启时长” in LeiGod before leaving"), 206,
                     566, 332, 29, 12, Sub, false, 2);
             }
-            Box(20, 604, 520, 48, White, 12);
-            Txt(T("帮你省下了时长？来 GitHub 点个 Star 吧！",
-                  "Saved you time? Give us a star on GitHub!"),
-                36, 604, 340, 48, 13, Ink);
-            Btn(T("去 GitHub 点星", "Star on GitHub"), 380, 612, 150, OpenProject, false, 32);
+            if (page == 0)
+            {
+                Box(20, 604, 520, 48, White, 12);
+                Txt(T("帮你省下了时长？来 GitHub 点个 Star 吧！",
+                      "Saved you time? Give us a star on GitHub!"),
+                    36, 604, 340, 48, 13, Ink);
+                Btn(T("去 GitHub 点星", "Star on GitHub"), 380, 612, 150, OpenProject, false, 32);
+            }
+            else if (page > 2)
+                Btn(T("返回设置", "Back to settings"), 20, 610, 520, () => Navigate(2));
+            else if (page == 2)
+                Txt(T("只想隐藏窗口？点右上角的 ×，游戏保护会继续运行。",
+                      "Close the window with × to keep protection running."),
+                    20, 604, 520, 45, 13, Sub, false, 1);
             g.ResetTransform();
         }
         void Overview()
@@ -212,9 +231,9 @@ partial class Guard
                           : countdown                         ? T("即将暂停时长", "Pause pending")
                           : data.Paused                       ? T("已暂停时长", "Billing paused")
                           : data.Message.StartsWith("保护中") ? T("正在保护", "Protected")
-                                                              : T("等待接管", "Standing by");
-            string detail = !ocr          ? T("请在 Windows 安装简体中文 OCR", "Install Simplified Chinese OCR")
-                            : !listen     ? T("开启自动跟随即可恢复", "Turn on auto-follow to resume")
+                                                              : T("等待识别游戏", "Standing by");
+            string detail = !ocr          ? T("请在 Windows 安装简体中文文字识别组件", "Install Simplified Chinese OCR")
+                            : !listen     ? T("在设置中打开自动跟随即可恢复", "Turn on auto-follow in Settings")
                             : !live       ? T("打开雷神加速器后，退出游戏可自动暂停时长", "Connects when LeiGod starts")
                             : error != "" ? error
                             : busy        ? T("如有权限提示，请核对程序来源", "Check the publisher if prompted")
@@ -253,8 +272,8 @@ partial class Guard
             Txt(countdown ? T("剩余秒数", "SEC LEFT") : T("等待秒数", "SEC DELAY"), 395, 155, 108, 24, 11,
                 C("D3E2FF"), true, 1);
             Box(20, 238, 520, 85, White);
-            string[] metrics = { T("雷神加速器", "LeiGod client"), T("保护游戏", "Games guarded"),
-                                 T("累计核实暂停", "Verified pauses") };
+            string[] metrics = { T("雷神加速器", "LeiGod client"), T("正在保护的游戏", "Games guarded"),
+                                 T("成功暂停次数", "Verified pauses") };
             string[] values = { live ? (ready && data.Attached ? T("已连接", "Connected")
                                                                : T("运行中", "Running"))
                                      : T("未启动", "Offline"),
@@ -268,20 +287,15 @@ partial class Guard
                     using (var line = new Pen(Light)) g.DrawLine(line, x - 17, 256, x - 17, 305);
             }
             Box(20, 336, 520, 157, White);
-            Toggle(T("自动跟随雷神加速器", "Auto-follow LeiGod"), 341, listen, SwitchFollow);
-            Rule(40, 389, 478);
-            Toggle(T("暂停成功通知", "Pause confirmation alerts"), 389, notify,
-                   () =>
-                   {
-                       notify = !notify;
-                       Save();
-                   });
-            Rule(40, 437, 478);
-            Txt(T("退出等待", "Exit delay"), 40, 442, 171, 43, 14, Ink, true);
+            Txt(T("退出游戏后，等多久暂停时长？", "How long should we wait after you quit?"),
+                40, 346, 480, 35, 16, Ink, true);
+            Txt(T("在倒计时结束前重新打开游戏，就会取消这次暂停。",
+                  "Reopen the game before the countdown ends to cancel the pause."),
+                40, 382, 480, 27, 13, Sub);
             for (int i = 0; i < 4; i++)
             {
                 int n = seconds[i];
-                Btn(n + " s", 235 + i * 73, 448, 65,
+                Btn(n + T(" 秒", " s"), 40 + i * 123, 428, 110,
                     () =>
                     {
                         wait = n;
@@ -289,21 +303,24 @@ partial class Guard
                             channel.Wait = n;
                         Save();
                     },
-                    n == wait, 32);
+                    n == wait, 42);
             }
-            Btn(T("检查时长", "Check billing"), 20, 508, 157,
-                ready ? (Action)(() => Send(Request.Check)) : null, false, 44);
-            Btn(T("重新扫描", "Rescan"), 187, 508, 149, ready ? (Action)(() => Send(Request.Scan)) : null,
-                false, 44);
-            if (!ready)
-                Btn(T("重新连接", "Reconnect"), 346, 508, 194, busy ? null : (Action)Retry, true, 44);
-            else if (countdown)
-                Btn(T("取消本次倒计时", "Cancel countdown"), 346, 508, 194, () => Send(Request.Cancel), true,
-                    44);
-            else if (data.Review)
-                Btn(T("重新核验", "Recheck status"), 346, 508, 194, () => Send(Request.Check), true, 44);
+            if (ready && !data.Review)
+                Btn(T("查看时长状态", "Check billing"), 20, 508, 250, () => Send(Request.Check), false, 44);
             else
-                Btn(T("立即暂停时长", "Pause billing now"), 346, 508, 194,
+                Btn(T("排查问题", "Troubleshoot"), 20, 508, 250, () => Navigate(3), false, 44);
+            if (!listen || !live)
+                Btn(T("打开设置", "Open settings"), 280, 508, 260, () => Navigate(2), true, 44);
+            else if (!ready)
+                Btn(T("重新连接", "Reconnect"), 280, 508, 260, busy ? null : (Action)Retry, true, 44);
+            else if (countdown)
+                Btn(T("取消本次倒计时", "Cancel countdown"), 280, 508, 260, () => Send(Request.Cancel), true, 44);
+            else if (data.Review)
+                Btn(T("重新确认时长", "Recheck billing"), 280, 508, 260, () => Send(Request.Check), true, 44);
+            else if (data.Paused)
+                Btn(T("时长已暂停", "Billing paused"), 280, 508, 260, null, false, 44);
+            else
+                Btn(T("立即暂停时长", "Pause billing now"), 280, 508, 260,
                     () =>
                     {
                         if (Confirm(T("立即暂停时长可能中断当前游戏加速，是否继续？",
@@ -317,13 +334,13 @@ partial class Guard
             ocr = OcrReady();
             if (!ocr)
             {
-                Hint(T("请安装简体中文 OCR", "Install Simplified Chinese OCR"));
+                Hint(T("请安装简体中文文字识别组件", "Install Simplified Chinese OCR"));
                 return;
             }
             if (!listen)
             {
-                listen = true;
-                Save();
+                Hint(T("请先打开自动跟随", "Enable auto-follow first"));
+                return;
             }
             if (!live)
             {
@@ -331,14 +348,16 @@ partial class Guard
                 return;
             }
             if (channel == null)
-                Connect(Follow.NeedsAdmin() || error != "");
+                Connect(error != "");
             else
                 Hint(T("请等待当前操作结束", "Wait for current action to finish"));
         }
         void SwitchFollow()
         {
-            if (listen && data.Count > 0 &&
-                !Confirm(T("游戏保护将停止，仍要关闭跟随？", "Disable protection during this session?")))
+            if (listen && (data.Count > 0 || data.Remaining >= 0) &&
+                !Confirm(T("关闭后将停止保护，电脑开机后也不会自动运行。确定关闭？", "Stop protection and turn off automatic startup?")))
+                return;
+            if (!SetStartup(!listen))
                 return;
             listen = !listen;
             Save();
@@ -347,60 +366,142 @@ partial class Guard
             if (!listen && channel != null)
                 channel.Stop = true;
         }
+        void Note(string cn, string en, int y, int width = 478)
+        {
+            Txt(T(cn, en), 40, y, width, 25, 13, Sub);
+        }
         void Settings()
         {
-            Box(20, 72, 520, 145, White);
-            Toggle(T("登录 Windows 后启动", "Start at Windows sign-in"), 74, autorun,
-                   () => SetStartup(!autorun));
-            Rule(40, 122, 478);
-            Toggle(T("每天检查 GitHub 更新", "Check GitHub daily"), 122, automatic,
+            Box(20, 72, 520, 237, White);
+            Toggle(T("自动跟随雷神加速器", "Auto-follow LeiGod"), 74, listen, SwitchFollow);
+            Note(listen ? "电脑开机后，工具在后台等待。打开雷神时自动开始保护。"
+                        : "已关闭。电脑开机后不会自动运行，退出游戏也不会自动暂停时长。",
+                 listen ? "After startup, the tool waits in the background for LeiGod."
+                        : "Off. The tool will not start with Windows or pause billing for you.", 114);
+            Rule(40, 150, 478);
+            Toggle(T("雷神启动时显示面板", "Show the panel when LeiGod starts"), 152, showOnFollow,
                    () =>
                    {
-                       automatic = !automatic;
+                       showOnFollow = !showOnFollow;
                        Save();
                    });
-            Rule(40, 170, 478);
-            Txt("语言  /  Language", 40, 170, 213, 45, 14, Ink, true);
-            Btn("中文", 326, 177, 88, () => LanguageMode(false), !english, 31);
-            Btn("English", 423, 177, 96, () => LanguageMode(true), english, 31);
-            Box(20, 230, 520, 190, White);
-            Txt(T("运行检查", "System checks"), 40, 237, 235, 36, 16, Ink, true);
-            Txt(T("简体中文 OCR", "Chinese OCR"), 40, 278, 195, 25, 13, Sub);
-            Txt(ocr ? T("已就绪", "Available") : T("未安装", "Missing"), 255, 278, 262, 25, 13, Ink, true, 2);
-            Txt(T("识别规则 / 已学习", "Matches / learned"), 40, 306, 195, 25, 13, Sub);
-            Txt(online ? data.Mappings + " / " + data.Learned : "—", 255, 306, 262, 25, 13, Ink, true, 2);
-            Txt(T("保护进程", "Worker"), 40, 334, 195, 25, 13, Sub);
-            Txt(online ? T("已连接", "Connected") : T("未连接", "Disconnected"), 255, 334, 262, 25, 13, Ink,
-                true, 2);
-            Btn(T("导出诊断", "Export report"), 40, 370, 150, Export, false, 34);
-            Btn(T("清除学习记录", "Forget matches"), 199, 370, 153,
-                online ? (Action)(() => Send(Request.Forget)) : null, false, 34);
-            Btn(T("管理员重试", "Retry as admin"), 361, 370, 156,
-                live && !busy ? (Action)(() =>
-                                         {
-                                             listen = true;
-                                             Save();
-                                             if (channel == null)
-                                                 Connect(true);
-                                             else if (data.Count == 0)
-                                             {
-                                                 channel.Stop = true;
-                                                 started = true;
-                                                 adminNext = true;
-                                             }
-                                             else
-                                                 Hint(T("游戏退出后再试", "Retry after the game exits"));
-                                         })
-                              : null,
-                false, 34);
-            Btn(updating ? "…" : T("检查更新", "Check updates"), 20, 436, 166, () => UpdateCheck(true));
-            Btn(T("关于与免责", "About & terms"), 196, 436, 166, About);
-            Btn(T("清理并退出", "Reset & quit"), 372, 436, 168, Clean, false, 38, true);
-            Txt(T("更新检查会连接 GitHub，不会自动下载安装。",
-                  "Update checks contact GitHub. Nothing installs automatically."),
-                22, 482, 515, 28, 13, Sub);
-            Txt(T("清理前请先在概览中关闭自动跟随。", "Turn off auto-follow on Home before resetting."), 22,
-                508, 515, 28, 13, Sub);
+            Note(!listen ? "需要先打开上方的「自动跟随雷神加速器」。"
+                         : showOnFollow ? "打开雷神时同时显示这个窗口。关掉窗口后仍会保护游戏。"
+                                        : "不弹出面板。双击任务栏右下角的蓝色盾牌可查看保护状态。",
+                 !listen ? "Turn on auto-follow above to use this option."
+                         : showOnFollow ? "Show this window with LeiGod. Closing it keeps protection on."
+                                        : "Double-click the blue shield in the system tray to open this window.", 192);
+            Rule(40, 228, 478);
+            Toggle(T("保护通知", "Protection notifications"), 230, notify,
+                   () =>
+                   {
+                       notify = !notify;
+                       Save();
+                   });
+            Note("倒计时开始或暂停成功时通知我。暂停未确认时始终提醒。",
+                 "Get countdown and pause alerts. Unverified pauses always trigger a warning.", 270);
+            Box(20, 322, 520, 145, White);
+            Txt(T("游戏识别与修复", "Game detection and help"), 40, 330, 324, 31, 14, Ink, true);
+            Note("没找到游戏、认错游戏或暂停失败时查看。", "Fix missed games or failed pauses.", 359, 330);
+            Btn(T("排查问题", "Troubleshoot"), 383, 341, 137, () => Navigate(3), false, 35);
+            Rule(40, 394, 478);
+            Txt(T("其他选项", "Preferences"), 40, 402, 324, 31, 14, Ink, true);
+            Note("本机记录、卸载和界面语言 / Language", "Language / 语言, local data and removal", 431, 330);
+            Btn(T("更多设置", "More settings"), 383, 413, 137, () => Navigate(4), false, 35);
+            Btn(updating ? "…" : T("检查更新", "Check updates"), 20, 484, 166, UpdateCheck);
+            Btn(T("关于", "About"), 196, 484, 166, About);
+            Btn(T("退出保护", "Quit guard"), 372, 484, 168, QuitProtection);
+            Txt(T("退出保护会保留设置和记录，不会替你暂停雷神时长。",
+                  "Quitting keeps your settings and history. It does not pause billing."),
+                22, 528, 516, 26, 13, Sub, false, 1);
+        }
+        void Troubleshoot()
+        {
+            bool ready = online && listen && live && (preview || (channel != null && !channel.Stop));
+            string reason = !listen ? T("请先开启自动跟随", "Turn on auto-follow first")
+                          : !live ? T("请先打开雷神", "Open LeiGod first")
+                                  : T("请先在概览中重新连接", "Reconnect on Home first");
+            bool active = data.Count > 0 || data.Remaining >= 0;
+            Box(20, 72, 520, 146, White);
+            Txt(T("没找到游戏？", "Game not detected?"), 40, 82, 478, 33, 16, Ink, true);
+            Note("先在雷神里加速，再打开游戏。新装的游戏可以重新扫描。",
+                 "Start acceleration before the game. Scan again after installing a game.", 117);
+            Btn(T("重新扫描游戏", "Scan for games"), 40, 157, 191,
+                ready && !active ? (Action)(() => Send(Request.Scan)) : null);
+            Txt(!ready ? reason
+                     : active ? T("请等本次保护结束", "Wait until protection ends")
+                     : T("游戏匹配记录：", "Saved matches: ") + data.Learned,
+                244, 157, 276, 38, 13, Sub, false, 2);
+            Box(20, 230, 520, 136, White);
+            Txt(T("认错了游戏？", "Wrong game detected?"), 40, 238, 478, 33, 16, Ink, true);
+            Note("只清除工具记住的游戏匹配关系，不会删除游戏或存档。",
+                 "Forget saved matches. Your games and save files stay intact.", 272);
+            Btn(T("清除游戏匹配记录", "Forget game matches"), 40, 310, 191,
+                ready && !active && data.Learned > 0 ? (Action)ForgetGames : null);
+            Txt(!ready ? reason
+                     : active ? T("请等本次保护结束", "Wait until protection ends")
+                     : data.Learned == 0 ? T("还没有匹配记录", "No matches saved") : "",
+                244, 310, 276, 38, 13, Sub, false, 2);
+            Box(20, 378, 520, 172, White);
+            Txt(T("无法暂停时长？", "Could not pause billing?"), 40, 386, 478, 33, 16, Ink, true);
+            Note(ocr ? "先展开雷神窗口。如果雷神以管理员身份运行，可用相同权限重试。"
+                     : "请先在 Windows 语言设置中安装简体中文文字识别组件（OCR）。",
+                 ocr ? "Open LeiGod. If it runs as administrator, try the same permissions."
+                     : "Install Simplified Chinese OCR in Windows language settings.", 420);
+            Note("需要反馈问题时，可保存一份检查结果。文件不会自动上传。",
+                 "Save a report for support. No file is uploaded automatically.", 448);
+            Btn(T("以管理员身份重试", "Retry as administrator"), 40, 495, 230,
+                listen && live && !busy && !active ? (Action)RetryAsAdmin : null);
+            Btn(T("保存检查结果", "Save report"), 282, 495, 238, Export);
+        }
+        void ForgetGames()
+        {
+            if (Confirm(T("确定清除所有游戏的匹配记录？游戏、存档和暂停记录都会保留。",
+                          "Forget saved game matches? Your games, save files and pause history will be kept.")))
+                Send(Request.Forget);
+        }
+        void RetryAsAdmin()
+        {
+            ocr = OcrReady();
+            if (!ocr)
+            {
+                Hint(T("请先安装简体中文文字识别组件", "Install Simplified Chinese OCR first"));
+                return;
+            }
+            if (channel == null)
+                Connect(true);
+            else if (data.Count == 0 && data.Remaining < 0)
+            {
+                channel.Stop = true;
+                started = true;
+                adminNext = true;
+            }
+            else
+                Hint(T("请等本次保护结束后再试", "Wait until protection ends"));
+        }
+        void MoreSettings()
+        {
+            Box(20, 72, 520, 142, White);
+            Txt(T("使用记录", "Local history"), 40, 82, 478, 33, 16, Ink, true);
+            Note("只想删除使用记录？去「记录」页清空，保留设置和暂停次数。",
+                 "Clear history separately to keep settings and the pause counter.", 117);
+            Btn(T("查看记录", "View history"), 40, 157, 180, () => Navigate(1));
+            Box(20, 226, 520, 114, White);
+            Txt("界面语言  /  Language", 40, 237, 478, 32, 15, Ink, true);
+            Btn("中文", 40, 283, 232, () => LanguageMode(false), !english);
+            Btn("English", 284, 283, 236, () => LanguageMode(true), english);
+            Box(20, 352, 520, 198, White);
+            Txt(T("卸载前删除数据", "Remove data before uninstalling"), 40, 362, 478, 33, 16, Ink, true);
+            Note("将删除本工具的设置、游戏匹配记录、暂停次数和使用记录。",
+                 "Deletes settings, game matches, pause count and history.", 399);
+            Note("不会删除游戏、存档或程序文件。退出后可自行删除 EXE。",
+                 "Games and saves stay intact. Delete the EXE yourself after exiting.", 426);
+            Note(listen ? "请先返回设置，关闭「自动跟随雷神加速器」。"
+                        : channel != null ? "正在停止保护，请稍候。" : "删除后无法恢复。",
+                 listen ? "Turn off auto-follow in Settings first."
+                        : channel != null ? "Stopping protection. Please wait." : "This cannot be undone.", 454);
+            Btn(T("删除本工具的数据并退出", "Delete app data and quit"), 40, 495, 240,
+                !listen && channel == null ? (Action)Clean : null, false, 38, true);
         }
         void LanguageMode(bool en)
         {
@@ -488,7 +589,10 @@ partial class Guard
         {
             if (key == Keys.Escape)
             {
-                Hide();
+                if (page > 2)
+                    Navigate(2);
+                else
+                    Close();
                 return true;
             }
             if ((key == Keys.Tab || key == (Keys.Shift | Keys.Tab)) && actions.Count > 0)
@@ -507,6 +611,45 @@ partial class Guard
 #if TEST
         internal static void TestPanel()
         {
+            Check(ShouldElevate(ElevationRequired, false, true) &&
+                  !ShouldElevate(ElevationRequired, true, true) &&
+                  !ShouldElevate(ElevationRequired, false, false) &&
+                  !ShouldElevate("已取消授权，保护未启动", false, true), "one permission prompt per attach");
+            Check(!ShouldShowOnFollow(false, true, false, true, false), "default follow stays in tray");
+            Check(ShouldShowOnFollow(true, true, false, true, false), "opt-in shows on client start");
+            Check(!ShouldShowOnFollow(true, true, true, true, false), "hidden panel stays hidden");
+            Check(!ShouldShowOnFollow(true, false, false, true, false) &&
+                  !ShouldShowOnFollow(true, true, false, true, true) &&
+                  !ShouldShowOnFollow(true, true, true, false, false), "no unexpected activation");
+            using (var panel = new Dashboard(true))
+            using (var image = new Bitmap(W, H))
+            using (var canvas = Graphics.FromImage(image))
+            {
+                panel.ClientSize = new Size(W, H);
+                panel.Navigate(2);
+                panel.Draw(canvas, 1);
+                Check(panel.listen && !panel.showOnFollow, "silent defaults");
+                panel.Execute(panel.IndexAt(new Point(450, 430)));
+                panel.Draw(canvas, 1);
+                Check(panel.page == 4 && panel.IndexAt(new Point(144, 510)) == -1,
+                      "local data deletion unavailable while following");
+                panel.listen = false;
+                panel.Draw(canvas, 1);
+                Check(panel.IndexAt(new Point(144, 510)) >= 0, "cleanup only after stopping protection");
+                panel.Execute(panel.IndexAt(new Point(260, 626)));
+                panel.Draw(canvas, 1);
+                Check(panel.page == 2, "back to settings");
+                panel.Execute(panel.IndexAt(new Point(450, 360)));
+                panel.listen = panel.live = panel.online = true;
+                panel.data.Learned = 1;
+                panel.data.Count = 1;
+                panel.Draw(canvas, 1);
+                Check(panel.page == 3 && panel.IndexAt(new Point(100, 328)) == -1,
+                      "no match reset while protecting a game");
+                panel.data.Count = 0;
+                panel.Draw(canvas, 1);
+                Check(panel.IndexAt(new Point(100, 328)) >= 0, "saved match reset available when idle");
+            }
             var fake = new Report { Names = "PrivateTitle", Message = "private path" };
             Check(fake.Count == 0 && fake.Remaining == -1, "no default claim of protection");
             Check(Tidy("a\nb") == "a b", "single-line status");
@@ -542,7 +685,16 @@ partial class Guard
                         d.page = 2;
                     d.PaintTo("bin/frame" + i + ".png");
                 }
-                d.english = true;
+                d.data.Learned = 3;
+                for (int i = 2; i <= 4; i++)
+                {
+                    d.page = i;
+                    d.english = false;
+                    d.PaintTo("bin/zh" + i + ".png");
+                    d.english = true;
+                    d.PaintTo("bin/en" + i + ".png");
+                }
+                d.page = 2;
                 d.PaintTo("bin/en.png");
             }
         }

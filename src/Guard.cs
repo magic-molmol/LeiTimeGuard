@@ -26,7 +26,7 @@ partial class Guard
     static string log = Path.Combine(home, "guard.log");
     [DllImport("user32.dll")]
     static extern bool SetProcessDPIAware();
-    [DllImport("user32.dll")]
+    [DllImport("user32.dll", SetLastError = true)]
     static extern bool ShowWindowAsync(IntPtr w, int n);
     [DllImport("user32.dll")]
     static extern bool IsIconic(IntPtr w);
@@ -339,33 +339,106 @@ partial class Guard
         }
         return false;
     }
-    static bool Pause(bool manual, out bool clicked)
+    enum ButtonState { Waiting, AlreadyPaused, Ready }
+    sealed class ButtonProbe
+    {
+        Point? previous;
+        internal Point Position;
+        internal ButtonState Observe(Dictionary<string, Point> top)
+        {
+            Point pt;
+            if (top == null || top.ContainsKey("开启时长") || !top.TryGetValue("暂停时长", out pt) ||
+                pt.X < 0 || pt.Y < 0)
+            {
+                previous = null;
+                return top != null && Paused(top) ? ButtonState.AlreadyPaused : ButtonState.Waiting;
+            }
+            bool stable = previous.HasValue && Stable(previous.Value, pt);
+            previous = Position = pt;
+            return stable ? ButtonState.Ready : ButtonState.Waiting;
+        }
+    }
+    static bool SameClient(IntPtr w)
+    {
+        return w != IntPtr.Zero && ClientPid(w) == ownerPid && Window() == w && SessionConnected();
+    }
+    // Restore and observe only. A slow Electron repaint must never cause a second click.
+    static ButtonState Prepare(IntPtr w, Func<bool> valid, ButtonProbe probe, out string reason)
+    {
+        reason = "雷神窗口已变化";
+        if (!valid())
+            return ButtonState.Waiting;
+        int show = IsIconic(w) ? 9 : !IsWindowVisible(w) ? 5 : 0;
+        if (show != 0 && !ShowWindowAsync(w, show) && Marshal.GetLastWin32Error() == 5)
+        {
+            reason = "权限不足，无法展开雷神";
+            return ButtonState.Waiting;
+        }
+        bool activated = false;
+        var watch = Stopwatch.StartNew();
+        while (watch.ElapsedMilliseconds < 6000)
+        {
+            Thread.Sleep(250);
+            if (!valid())
+            {
+                reason = "雷神窗口已变化";
+                break;
+            }
+            Rectangle rc;
+            if (IsIconic(w) || !IsWindowVisible(w) || !GetClientRect(w, out rc) ||
+                rc.Width < 650 || rc.Height < 400)
+            {
+                reason = "雷神窗口未能展开";
+                probe.Observe(null);
+                continue;
+            }
+            if (!activated)
+            {
+                activated = true;
+                SetForegroundWindow(w);
+                continue;
+            }
+            reason = "未能识别时长按钮";
+            Dictionary<string, Point> top;
+            try { top = Read(w, true); }
+            catch (Exception)
+            {
+                reason = "无法读取雷神窗口";
+                probe.Observe(null);
+                continue;
+            }
+            var result = probe.Observe(top);
+            if (!valid())
+            {
+                reason = "雷神窗口已变化";
+                break;
+            }
+            if (IsIconic(w) || !IsWindowVisible(w))
+                probe.Observe(null);
+            else if (result != ButtonState.Waiting)
+                return result;
+        }
+        return ButtonState.Waiting;
+    }
+    static bool Pause(bool manual, out bool clicked, out string reason)
     {
         clicked = false;
         int expected = revision;
         var w = Window();
-        if (w == IntPtr.Zero || ClientPid(w) != ownerPid)
-            return false;
-        if (IsIconic(w))
-            ShowWindowAsync(w, 9);
-        else if (!IsWindowVisible(w))
-            ShowWindowAsync(w, 5);
-        Thread.Sleep(250);
-        SetForegroundWindow(w);
-        Thread.Sleep(550);
-        if (Window() != w)
-            return false;
-        var first = Read(w, true);
-        if (Paused(first))
+        var probe = new ButtonProbe();
+        var result = Prepare(w, () => SameClient(w), probe, out reason);
+        if (result == ButtonState.AlreadyPaused)
             return true;
-        if (!first.ContainsKey("暂停时长") || first.ContainsKey("开启时长"))
+        if (result != ButtonState.Ready)
             return false;
-        var second = Read(w, true);
-        if (!second.ContainsKey("暂停时长") || second.ContainsKey("开启时长") ||
-            !Stable(first["暂停时长"], second["暂停时长"]) || !Safe(w, expected, manual) ||
-            !Click(w, second["暂停时长"]))
+        reason = "加速状态已变化，已取消暂停";
+        if (!Safe(w, expected, manual))
+            return false;
+        reason = "未能点击暂停时长";
+        if (!Click(w, probe.Position))
             return false;
         clicked = true;
+        reason = "未确认暂停";
         bool confirmed = false;
         for (int i = 0; i < 9; i++)
         {
@@ -419,7 +492,7 @@ partial class Guard
         if (!sameWindow())
             return false;
         var top = read();
-        return top.ContainsKey("开启时长") && !top.ContainsKey("暂停时长");
+        return Paused(top);
     }
     // A plain stop-acc does not pause billing. Only accept a fresh timePause for this game.
     static bool PauseEvent(string line, string id, DateTime since)
@@ -453,6 +526,29 @@ partial class Guard
         return false;
     }
 #if TEST
+    static void TestButtons()
+    {
+        var probe = new ButtonProbe();
+        var pause = new Dictionary<string, Point> { { "暂停时长", new Point(120, 24) } };
+        var duplicate = new Dictionary<string, Point> { { "暂停时长", new Point(-1, -1) } };
+        var conflict = new Dictionary<string, Point> { { "暂停时长", new Point(120, 24) },
+                                                       { "开启时长", new Point(120, 24) } };
+        Check(probe.Observe(null) == ButtonState.Waiting &&
+              probe.Observe(new Dictionary<string, Point>()) == ButtonState.Waiting &&
+              probe.Observe(pause) == ButtonState.Waiting && probe.Observe(null) == ButtonState.Waiting &&
+              probe.Observe(pause) == ButtonState.Waiting && probe.Observe(pause) == ButtonState.Ready,
+              "delayed restore needs two consecutive reads");
+        Check(probe.Observe(conflict) == ButtonState.Waiting &&
+              probe.Observe(duplicate) == ButtonState.Waiting && probe.Observe(duplicate) == ButtonState.Waiting &&
+              probe.Observe(pause) == ButtonState.Waiting, "ambiguous controls reset stability");
+        pause["暂停时长"] = new Point(155, 25);
+        Check(probe.Observe(pause) == ButtonState.Waiting &&
+              probe.Observe(new Dictionary<string, Point> { { "开启时长", new Point(155, 25) } }) ==
+                  ButtonState.AlreadyPaused, "moving control and already paused");
+        string reason;
+        Check(Prepare(IntPtr.Zero, () => false, probe, out reason) == ButtonState.Waiting &&
+              reason == "雷神窗口已变化", "changed client aborts before restore");
+    }
     static void Check(bool ok, string s)
     {
         if (!ok)
@@ -461,6 +557,7 @@ partial class Guard
     }
     static void Test()
     {
+        TestButtons();
         var eventTime = DateTime.Now.AddSeconds(-1);
         string evidence =
             "[" + eventTime.ToString("yyyy-MM-dd HH:mm:ss.fff") +
@@ -583,12 +680,17 @@ partial class Guard
         }
         return;
 #else
+        if (args.Contains("--auto"))
+        {
+            Follow.Watch(Dashboard.Startup);
+            return;
+        }
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         if (args.Length == 3 && args[0] == "--worker")
             Worker(args[1], args[2]);
         else
-            Dashboard.Run(args.Contains("--auto"));
+            Dashboard.Run(args.Contains("--followed"));
 #endif
     }
 }

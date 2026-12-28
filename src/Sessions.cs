@@ -241,7 +241,13 @@ partial class Guard
     static bool Refresh()
     {
         var now = DateTime.Now;
-        if (!BindClient(ClientPid(Window()), now))
+        int pid = ClientPid(Window());
+        if (pid != ownerPid && Follow.NeedsAdmin(pid))
+        {
+            elevationRequired = true;
+            return false;
+        }
+        if (!BindClient(pid, now))
             return false;
         mainCursor.Poll("main-*.log", now);
         socketCursor.Poll("socket-*.log", now);
@@ -365,7 +371,9 @@ partial class Guard
 
     static bool Paused(Dictionary<string, Point> buttons)
     {
-        return buttons.ContainsKey("开启时长") && !buttons.ContainsKey("暂停时长");
+        Point pt;
+        return buttons.TryGetValue("开启时长", out pt) && pt.X >= 0 && pt.Y >= 0 &&
+               !buttons.ContainsKey("暂停时长");
     }
 
     static string RecheckTime()
@@ -425,13 +433,14 @@ partial class Guard
         string[] ids = Enumerable.ToArray(targets.Keys);
         bool clicked = false;
         bool ok = false;
+        string reason;
         try
         {
-            ok = Pause(manual, out clicked);
+            ok = Pause(manual, out clicked, out reason);
         }
         catch (Exception e)
         {
-            Status("窗口核验异常 · " + e.GetType().Name);
+            reason = "窗口核验异常 · " + e.GetType().Name;
         }
         // No automatic retry after an uncertain click. Preserve an explicit review marker.
         if (!ok && !clicked && !manual && tracked != "" && Running(tracked))
@@ -451,7 +460,7 @@ partial class Guard
             return true;
         }
         bool logged = clicked && ownerPid == pid && ids.Any(id => LoggedPause(id, since));
-        Review(logged ? "雷神已发送暂停请求，界面未核实，请手动检查" : "未确认暂停，请立即手动检查雷神时长");
+        Review(logged ? "雷神已发送暂停请求，界面未核实，请手动检查" : reason + "，请立即手动检查雷神时长");
         return false;
     }
 

@@ -11,6 +11,8 @@ using Windows.Globalization;
 
 partial class Guard
 {
+    const string ElevationRequired = "雷神窗口需要管理员权限";
+    static bool elevationRequired;
     [DllImport("kernel32.dll")]
     static extern bool GetNamedPipeServerProcessId(Microsoft.Win32.SafeHandles.SafePipeHandle h, out int id);
     [DllImport("kernel32.dll")]
@@ -141,6 +143,11 @@ partial class Guard
                     var due = DateTime.MinValue;
                     while (!server.HasExited)
                     {
+                        if (elevationRequired)
+                        {
+                            new Report { Message = ElevationRequired, Alert = true }.Write(w);
+                            return;
+                        }
                         var snapshot = new Report {
                             Message = state,
                             Names = currentGames,
@@ -174,7 +181,12 @@ partial class Guard
                             if (command == Request.Cancel)
                                 CancelCountdown();
                             if (command == Request.Forget)
-                                Status(ClearLearning() ? "已清除学习记录" : "未能清除学习记录", true);
+                            {
+                                if (tracked != "" || missing != DateTime.MinValue)
+                                    Status("请等本次保护结束后再试", true);
+                                else
+                                    Status(ClearLearning() ? "已清除游戏匹配记录" : "未能清除游戏匹配记录", true);
+                            }
                             if (command == Request.Scan)
                             {
                                 if (tracked != "")
@@ -265,7 +277,8 @@ partial class Guard
                                 while (true)
                                 {
                                     var msg = Report.Read(r);
-                                    if (msg.Message == "已有保护程序运行" || msg.Message == "未找到雷神日志" ||
+                                    if (msg.Message == ElevationRequired ||
+                                        msg.Message == "已有保护程序运行" || msg.Message == "未找到雷神日志" ||
                                         msg.Message == "缺少简体中文 OCR")
                                     {
                                         reason = msg.Message;
